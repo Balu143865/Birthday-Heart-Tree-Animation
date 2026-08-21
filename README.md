@@ -18,11 +18,12 @@ An interactive, cinematic 3-scene birthday celebration web application with Cupi
   - Personalized recipient name customization.
   - Ambient sparkle particle burst and smooth cross-fade scene progression.
 
-- **Scene 3: Blooming Heart Canopy Tree & Fireworks**:
+- **Scene 3: Blooming Heart Canopy Tree, Fireworks & Confetti**:
   - Growing tree branches with parametric foliage blossoming into an array of vibrant hearts.
   - Screen-wide gentle heart sparkles and tumbling heart-shaped leaves falling from branches.
-  - Celebratory grand finale particle fireworks with launch trails, heart bursts, and sound effects.
-  - Interactive firework launch by tapping/clicking anywhere on the screen.
+  - Floating translucent 'Happy Birthday' iridescent bubbles drifting upward during the blooming stage with interactive pop sparkle effects.
+  - Dual celebratory canvas explosions: grand finale fireworks with launch trails and heart bursts alongside festive high-energy confetti cannons with 3D fluttering foil ribbons, metallic stars, and heart cutouts.
+  - Interactive firework & confetti pop triggers on tap/click.
 
 - **Audio & Sound Synthesis**:
   - Procedural Web Audio API sound effects (bow pull, arrow whoosh, heart pop, chime shimmer, rocket launches, and explosion pops).

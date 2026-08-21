@@ -5,6 +5,8 @@ import { FloatingParticles } from './FloatingParticles';
 import { HeartSparkles } from './HeartSparkles';
 import { FallingHeartLeaves } from './FallingHeartLeaves';
 import { Fireworks } from './Fireworks';
+import { ConfettiExplosion } from './ConfettiExplosion';
+import { BirthdayBubbles } from './BirthdayBubbles';
 
 interface Scene3TreeProps {
   onReplay: () => void;
@@ -169,6 +171,9 @@ export const Scene3Tree: React.FC<Scene3TreeProps> = ({ onReplay, recipientName 
       setGrowthStage(3);
       setIsBlooming(true);
 
+      // Swell music volume and introduce acoustic harp arpeggios + warm string pad track
+      sound.setMusicIntensity('blooming');
+
       // Play soft harmonic chimes as flowers burst open
       let count = 0;
       chimeIntervalRef.current = window.setInterval(() => {
@@ -181,9 +186,11 @@ export const Scene3Tree: React.FC<Scene3TreeProps> = ({ onReplay, recipientName 
       }, 220);
     }, 2200);
 
-    // Stage 4: Full canopy established with breathing wind
+    // Stage 4: Full canopy established with breathing wind & grand celebration
     const t4 = setTimeout(() => {
       setShowFullCanopy(true);
+      // Elevate soundtrack to triumphant celebration intensity with shimmer bells
+      sound.setMusicIntensity('celebration');
     }, 5200);
 
     return () => {
@@ -209,8 +216,14 @@ export const Scene3Tree: React.FC<Scene3TreeProps> = ({ onReplay, recipientName 
       {/* Subtle Falling Heart Leaves dropping from branches toward ground */}
       <FallingHeartLeaves active={isBlooming || showFullCanopy} />
 
+      {/* Floating Colored 'Happy Birthday' Bubbles drifting upward during blooming */}
+      <BirthdayBubbles active={isBlooming || showFullCanopy} recipientName={recipientName} />
+
       {/* Celebratory Particle-Based Fireworks when tree reaches fully-bloomed state */}
       <Fireworks active={showFullCanopy} />
+
+      {/* Celebratory Canvas-Based Confetti Cannon & Fountain Explosion */}
+      <ConfettiExplosion active={showFullCanopy} />
 
       {/* Floating Drifting Hearts in Background */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden">
