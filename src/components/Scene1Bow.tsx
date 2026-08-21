@@ -29,6 +29,7 @@ export const Scene1Bow: React.FC<Scene1BowProps> = ({ onComplete, recipientName 
   const containerRef = useRef<HTMLDivElement>(null);
   const heartRef = useRef<HTMLDivElement>(null);
   const bowRef = useRef<HTMLDivElement>(null);
+  const touchStartPos = useRef<{ x: number; y: number } | null>(null);
 
   // Sound pull throttling
   const lastSoundTime = useRef<number>(0);
@@ -40,6 +41,7 @@ export const Scene1Bow: React.FC<Scene1BowProps> = ({ onComplete, recipientName 
     heartX: 0,
     heartY: 0,
     angle: -38,
+    distance: 0,
   });
 
   const updatePositions = useCallback(() => {
@@ -57,6 +59,7 @@ export const Scene1Bow: React.FC<Scene1BowProps> = ({ onComplete, recipientName 
     const dy = heartCenterY - bowCenterY;
     const angleRad = Math.atan2(dy, dx);
     const angleDeg = (angleRad * 180) / Math.PI;
+    const dist = Math.sqrt(dx * dx + dy * dy);
 
     setPositions({
       bowX: bowCenterX,
@@ -64,18 +67,23 @@ export const Scene1Bow: React.FC<Scene1BowProps> = ({ onComplete, recipientName 
       heartX: heartCenterX,
       heartY: heartCenterY,
       angle: angleDeg,
+      distance: dist,
     });
   }, []);
 
   useEffect(() => {
     updatePositions();
     const timer1 = setTimeout(updatePositions, 100);
-    const timer2 = setTimeout(updatePositions, 400);
+    const timer2 = setTimeout(updatePositions, 350);
+    const timer3 = setTimeout(updatePositions, 800);
     window.addEventListener('resize', updatePositions);
+    window.addEventListener('orientationchange', updatePositions);
     return () => {
       clearTimeout(timer1);
       clearTimeout(timer2);
+      clearTimeout(timer3);
       window.removeEventListener('resize', updatePositions);
+      window.removeEventListener('orientationchange', updatePositions);
     };
   }, [updatePositions]);
 
@@ -86,90 +94,155 @@ export const Scene1Bow: React.FC<Scene1BowProps> = ({ onComplete, recipientName 
     setIsPulling(false);
     setPullDistance(0);
 
+    // Haptic feedback on mobile if supported
+    if (typeof navigator !== 'undefined' && navigator.vibrate) {
+      try {
+        navigator.vibrate([25, 40, 35]);
+      } catch {
+        // Ignore
+      }
+    }
+
     sound.playArrowRelease();
 
-    // Arrow flight time is ~450ms
+    // Arrow flight time is ~420ms
     setTimeout(() => {
       setHasHit(true);
       sound.playHeartHit();
 
       // Generate burst of mini hearts & sparkles
-      const hearts: BurstHeart[] = Array.from({ length: 26 }, (_, i) => {
-        const angle = (Math.PI * 2 * i) / 26 + (Math.random() * 0.4 - 0.2);
-        const speed = Math.random() * 90 + 50;
-        const colors = ['#f43f5e', '#fb7185', '#fda4af', '#f472b6', '#ec4899', '#fef08a'];
+      const hearts: BurstHeart[] = Array.from({ length: 28 }, (_, i) => {
+        const angle = (Math.PI * 2 * i) / 28 + (Math.random() * 0.4 - 0.2);
+        const speed = Math.random() * 95 + 55;
+        const colors = ['#f43f5e', '#fb7185', '#fda4af', '#f472b6', '#ec4899', '#fde047'];
         return {
           id: i,
           x: 0,
           y: 0,
           vx: Math.cos(angle) * speed,
           vy: Math.sin(angle) * speed,
-          size: Math.random() * 14 + 8,
+          size: Math.random() * 15 + 8,
           color: colors[Math.floor(Math.random() * colors.length)],
           rotation: Math.random() * 360,
         };
       });
       setBurstHearts(hearts);
 
-      // Transition to Scene 2 after impact
+      // Transition to Scene 2 after impact celebration
       setTimeout(() => {
         onComplete();
       }, 850);
-    }, 450);
+    }, 420);
   }, [hasShot, onComplete, updatePositions]);
 
-  // Touch / Mouse drag handling for pulling the bow
-  const handlePointerDown = (e: React.PointerEvent) => {
+  // Touch & Pointer drag handling for pulling the bow
+  const handleStartPull = (clientX: number, clientY: number) => {
     if (hasShot) return;
+    updatePositions();
     setIsPulling(true);
-    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+    touchStartPos.current = { x: clientX, y: clientY };
   };
 
-  const handlePointerMove = (e: React.PointerEvent) => {
+  const handleMovePull = (clientX: number, clientY: number) => {
     if (!isPulling || hasShot || !bowRef.current) return;
+    
     const bowRect = bowRef.current.getBoundingClientRect();
-    const dx = bowRect.left + bowRect.width / 2 - e.clientX;
-    const dy = bowRect.top + bowRect.height / 2 - e.clientY;
-    const dist = Math.min(Math.max(Math.sqrt(dx * dx + dy * dy), 0), 55);
+    const bowCenterX = bowRect.left + bowRect.width / 2;
+    const bowCenterY = bowRect.top + bowRect.height / 2;
+
+    // Vector from cursor/touch to bow center
+    const dx = bowCenterX - clientX;
+    const dy = bowCenterY - clientY;
+
+    // Calculate pull distance based on touch drag displacement or distance to bow center
+    let rawDist = 0;
+    if (touchStartPos.current) {
+      const touchDx = touchStartPos.current.x - clientX;
+      const touchDy = touchStartPos.current.y - clientY;
+      // Project drag vector along the back-pull axis
+      const touchDist = Math.sqrt(touchDx * touchDx + touchDy * touchDy);
+      const centerDist = Math.sqrt(dx * dx + dy * dy);
+      rawDist = Math.max(touchDist, centerDist * 0.7);
+    } else {
+      rawDist = Math.sqrt(dx * dx + dy * dy);
+    }
+
+    const dist = Math.min(Math.max(rawDist, 0), 55);
     setPullDistance(dist);
 
     const now = Date.now();
-    if (now - lastSoundTime.current > 120) {
+    if (now - lastSoundTime.current > 110 && dist > 5) {
       sound.playBowPull(dist / 55);
       lastSoundTime.current = now;
     }
   };
 
-  const handlePointerUp = () => {
+  const handleEndPull = () => {
     if (!isPulling || hasShot) return;
-    if (pullDistance > 15) {
+    
+    if (pullDistance > 12) {
       handleShoot();
     } else {
       setIsPulling(false);
       setPullDistance(0);
     }
+    touchStartPos.current = null;
+  };
+
+  // Pointer event wrappers
+  const handlePointerDown = (e: React.PointerEvent) => {
+    handleStartPull(e.clientX, e.clientY);
+    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent) => {
+    handleMovePull(e.clientX, e.clientY);
+  };
+
+  const handlePointerUp = () => {
+    handleEndPull();
+  };
+
+  // Native touch event handlers to guarantee smooth mobile drag without scroll interference
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length > 0) {
+      handleStartPull(e.touches[0].clientX, e.touches[0].clientY);
+    }
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (e.touches.length > 0) {
+      handleMovePull(e.touches[0].clientX, e.touches[0].clientY);
+    }
+  };
+
+  const handleTouchEnd = () => {
+    handleEndPull();
   };
 
   return (
     <div
       ref={containerRef}
       id="scene-1-container"
-      className="relative w-full h-screen bg-[#fbf7f2] flex flex-col justify-between overflow-hidden cursor-crosshair select-none"
+      className="relative w-full h-screen bg-[#fbf7f2] flex flex-col justify-between overflow-hidden select-none touch-none cursor-crosshair"
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchEnd}
     >
       <FloatingParticles count={20} theme="light" />
 
       {/* Top Text & Heart Target Container */}
-      <div className="relative w-full h-full flex flex-col justify-between p-6 sm:p-12 z-10">
+      <div className="relative w-full h-full flex flex-col justify-between p-4 sm:p-12 z-10">
         
         {/* Top-Right Area: "a little something for you" and Glowing Heart Target */}
-        <div className="absolute top-[14%] right-[10%] sm:right-[18%] md:right-[22%] flex flex-col items-center">
+        <div className="absolute top-[10%] sm:top-[14%] right-[8%] sm:right-[18%] md:right-[22%] flex flex-col items-center">
           <motion.div
             initial={{ opacity: 0, y: -15 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 1.2, delay: 0.2 }}
-            className="text-center mb-6"
+            className="text-center mb-4 sm:mb-6"
           >
             <p className="font-cormorant italic text-2xl sm:text-3xl md:text-4xl text-[#871c32] tracking-wide font-medium drop-shadow-sm">
               a little something {recipientName ? `for ${recipientName}` : 'for you'}
@@ -221,7 +294,7 @@ export const Scene1Bow: React.FC<Scene1BowProps> = ({ onComplete, recipientName 
                   ? { duration: 0.5, ease: 'easeOut' }
                   : { duration: 2.6, repeat: Infinity, ease: 'easeInOut' }
               }
-              className="relative w-32 h-32 sm:w-36 sm:h-36 md:w-40 md:h-40 flex items-center justify-center cursor-pointer touch-manipulation active:scale-95 transition-transform"
+              className="relative w-28 h-28 sm:w-36 sm:h-36 md:w-40 md:h-40 flex items-center justify-center cursor-pointer touch-manipulation active:scale-95 transition-transform"
               onClick={(e) => {
                 e.stopPropagation();
                 handleShoot();
@@ -312,19 +385,42 @@ export const Scene1Bow: React.FC<Scene1BowProps> = ({ onComplete, recipientName 
           </div>
         </div>
 
+        {/* Visual Aiming / Trajectory Guide Line when Pulling */}
+        {isPulling && (
+          <div
+            className="absolute pointer-events-none z-15"
+            style={{
+              left: positions.bowX,
+              top: positions.bowY,
+              width: positions.distance,
+              height: 2,
+              transformOrigin: '0% 50%',
+              transform: `rotate(${positions.angle}deg)`,
+            }}
+          >
+            <div
+              className="w-full h-full border-t-2 border-dashed border-rose-400/60"
+              style={{
+                filter: 'drop-shadow(0 0 4px rgba(244,63,94,0.6))',
+              }}
+            />
+          </div>
+        )}
+
         {/* Bottom-Left Area: Archer's Bow and Cupid Arrow */}
         <div
           ref={bowRef}
           id="bow-control"
-          className="absolute bottom-[16%] left-[10%] sm:left-[16%] md:left-[20%] flex items-center justify-center select-none"
+          className="absolute bottom-[14%] sm:bottom-[16%] left-[6%] sm:left-[16%] md:left-[20%] flex items-center justify-center select-none touch-none"
           style={{ transform: `rotate(${positions.angle}deg)` }}
           onPointerDown={handlePointerDown}
+          onTouchStart={handleTouchStart}
         >
           {/* Interactive Bow Container */}
           <div
-            className="relative w-40 h-40 sm:w-48 sm:h-48 flex items-center justify-center cursor-grab active:cursor-grabbing"
+            className="relative w-36 h-36 sm:w-48 sm:h-48 flex items-center justify-center cursor-grab active:cursor-grabbing touch-none"
             onClick={() => {
-              if (!hasShot) handleShoot();
+              if (!hasShot && pullDistance < 10) handleShoot();
             }}
           >
             {/* SVG Bow and String */}
@@ -348,9 +444,9 @@ export const Scene1Bow: React.FC<Scene1BowProps> = ({ onComplete, recipientName 
                 </linearGradient>
               </defs>
 
-              {/* Bow Limbs (Classic curved archery bow) */}
+              {/* Bow Limbs (Classic curved archery bow that flexes with pull) */}
               <path
-                d="M 50 15 Q 110 80 50 145"
+                d={`M 50 15 Q ${110 - pullDistance * 0.25} 80 50 145`}
                 fill="none"
                 stroke="url(#woodGradient)"
                 strokeWidth="5.5"
@@ -359,7 +455,7 @@ export const Scene1Bow: React.FC<Scene1BowProps> = ({ onComplete, recipientName 
 
               {/* Bow Grip Wrap */}
               <path
-                d="M 87 72 Q 89 80 87 88"
+                d={`M ${87 - pullDistance * 0.2} 72 Q ${89 - pullDistance * 0.2} 80 ${87 - pullDistance * 0.2} 88`}
                 fill="none"
                 stroke="#c29b38"
                 strokeWidth="7"
@@ -372,8 +468,7 @@ export const Scene1Bow: React.FC<Scene1BowProps> = ({ onComplete, recipientName 
                   d={`M 50 15 L ${50 - pullDistance} 80 L 50 145`}
                   fill="none"
                   stroke="#e2d9cc"
-                  strokeWidth="2"
-                  strokeDasharray="2 1"
+                  strokeWidth="2.5"
                 />
               ) : (
                 <path
@@ -419,6 +514,17 @@ export const Scene1Bow: React.FC<Scene1BowProps> = ({ onComplete, recipientName 
                 </g>
               )}
             </svg>
+
+            {/* Dynamic Pull Indicator Hint on Mobile */}
+            {isPulling && (
+              <motion.div
+                initial={{ opacity: 0, scale: 0.8 }}
+                animate={{ opacity: 1, scale: 1 }}
+                className="absolute -top-10 left-1/2 -translate-x-1/2 bg-stone-900/80 text-white text-[11px] font-sans px-2.5 py-1 rounded-full whitespace-nowrap pointer-events-none shadow-md backdrop-blur-xs"
+              >
+                Release to Shoot! 🏹
+              </motion.div>
+            )}
           </div>
         </div>
 
@@ -441,8 +547,8 @@ export const Scene1Bow: React.FC<Scene1BowProps> = ({ onComplete, recipientName 
               opacity: 1,
             }}
             transition={{
-              duration: 0.45,
-              ease: [0.25, 0.1, 0.25, 1],
+              duration: 0.42,
+              ease: [0.22, 0.1, 0.25, 1],
             }}
             className="absolute pointer-events-none z-30"
             style={{ transformOrigin: 'center center' }}
@@ -457,7 +563,7 @@ export const Scene1Bow: React.FC<Scene1BowProps> = ({ onComplete, recipientName 
                 </svg>
               </div>
               {/* Trail Glow */}
-              <div className="absolute left-0 right-4 h-2 bg-gradient-to-r from-transparent via-rose-300/30 to-rose-500/50 blur-[2px] -z-10" />
+              <div className="absolute left-0 right-4 h-2.5 bg-gradient-to-r from-transparent via-rose-300/40 to-rose-500/60 blur-[2px] -z-10" />
             </div>
           </motion.div>
         )}
@@ -495,10 +601,10 @@ export const Scene1Bow: React.FC<Scene1BowProps> = ({ onComplete, recipientName 
             onClick={handleShoot}
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
-            className="group flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-stone-900/5 hover:bg-stone-900/10 border border-stone-300/70 backdrop-blur-xs transition-all cursor-pointer shadow-xs active:bg-rose-50"
+            className="group flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-stone-900/5 hover:bg-stone-900/10 border border-stone-300/70 backdrop-blur-xs transition-all cursor-pointer shadow-xs active:bg-rose-50 touch-manipulation"
           >
             <span className="font-montserrat text-xs sm:text-sm font-semibold tracking-[0.2em] text-stone-700 uppercase">
-              TAP TO SHOOT
+              PULL & RELEASE / TAP
             </span>
             <motion.span
               animate={{ x: [0, 4, 0] }}
